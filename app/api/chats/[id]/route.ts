@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getSessionUserId, jsonError } from '@/lib/server/auth'
 import { limit } from '@/lib/server/rate-limit'
-import { addMessage, getThread, getUserById, isBlockedBetween, messagesFor } from '@/lib/server/store'
+import { addMessage, getThread, getUserById, isBlockedBetween, isChatTyping, messagesFor, setChatTyping } from '@/lib/server/store'
 
 const MAX_LENGTH = 1000
 // Reject anything that smuggles file data into a text message.
@@ -24,7 +24,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params
   const result = await authorizedThread(id)
   if ('error' in result) return result.error
-  return NextResponse.json({ messages: await messagesFor(id) })
+  const peerId = result.thread.userA === result.userId ? result.thread.userB : result.thread.userA
+  const [messages, typing] = await Promise.all([messagesFor(id), isChatTyping(id, peerId)])
+  return NextResponse.json({ messages, typing })
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -48,5 +50,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (EMBEDDED_FILE.test(text)) return jsonError('Chat is text-only — files and images are not allowed', 400)
 
   const message = await addMessage(id, result.userId, text)
+  await setChatTyping(id, result.userId, false)
   return NextResponse.json({ message })
 }

@@ -70,6 +70,13 @@ export function NotificationBell() {
         toast(`${n.fromDisplayName} Nuzzled your post.`, {
           action: { label: 'View post', onClick: () => window.location.assign(postUrl) },
         })
+      } else if (n.type === 'post_comment') {
+        const postUrl = n.postId
+          ? `/posts?scope=mine&focus=${encodeURIComponent(n.postId)}`
+          : '/posts?scope=mine'
+        toast(`${n.fromDisplayName} commented on your post.`, {
+          action: { label: 'View post', onClick: () => window.location.assign(postUrl) },
+        })
       } else if (n.type === 'site_comment') {
         const ownerUsername = n.siteOwnerUsername
         toast.success(`${n.fromDisplayName} commented on your Poke Site.`, {
@@ -217,6 +224,24 @@ export function NotificationBell() {
                           </Link>
                         ) : 'Poke Site'}
                       </>
+                    ) : n.type === 'post_comment' ? (
+                      <>
+                        <Link
+                          href={`/u/${encodeURIComponent(n.fromUsername)}`}
+                          className="font-semibold underline-offset-4 hover:underline"
+                        >
+                          {n.fromDisplayName}
+                        </Link>{' '}
+                        commented on your{' '}
+                        <Link
+                          href={n.postId
+                            ? `/posts?scope=mine&focus=${encodeURIComponent(n.postId)}`
+                            : '/posts?scope=mine'}
+                          className="font-semibold underline-offset-4 hover:underline"
+                        >
+                          post
+                        </Link>
+                      </>
                     ) : (
                       <>
                         <Link
@@ -250,7 +275,7 @@ export function NotificationBell() {
                     <Button size="xs" className="border-2 border-border" onClick={() => openChat(n.threadId)}>
                       Chat
                     </Button>
-                  ) : n.type === 'post_nuzzle' ? (
+                  ) : n.type === 'post_nuzzle' || n.type === 'post_comment' ? (
                     <Button
                       size="xs"
                       variant="outline"

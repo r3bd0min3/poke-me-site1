@@ -78,6 +78,20 @@
       "when": 1797865793726,
       "tag": "0010_living_blizzard",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797874463961,
+      "tag": "0011_kind_wraith",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797875067334,
+      "tag": "0012_acoustic_squadron_sinister",
+      "breakpoints": true
     }
   ]
 }

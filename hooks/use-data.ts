@@ -81,5 +81,8 @@ export function useChats(userId: string | null) {
 }
 
 export function useMessages(threadId: string | null) {
-  return useSWR<{ messages: ChatMessage[] }>(threadId ? `/api/chats/${threadId}` : null, { refreshInterval: pollEvery(POLL.openChat) })
+  return useSWR<{ messages: ChatMessage[]; typing: boolean }>(
+    threadId ? `/api/chats/${threadId}` : null,
+    { refreshInterval: pollEvery(POLL.openChat) },
+  )
 }

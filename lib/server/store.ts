@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, count, desc, eq, exists, ilike, inArray, isNull, not, notInArray, ne, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, exists, gt, ilike, inArray, isNull, not, notInArray, ne, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { DEFAULT_THEME, buildSearchText, isStandardSexuality, newId } from '../site-utils'
 import type {
@@ -28,10 +28,12 @@ import { db } from './db'
 import {
   adminAuditLog,
   customBadges,
+  chatTyping,
   messages,
   media,
   notifications,
   postComments,
+  postCommentNuzzles,
   postNuzzles,
   posts,
   pokes,
@@ -816,6 +818,10 @@ export async function listPosts(viewerId: string | null, filters: PostFilters): 
         select count(*)::int from ${postComments}
         where ${postComments.postId} = ${posts.id}
       )`,
+      nuzzleCount: sql<number>`(
+        select count(*)::int from ${postNuzzles}
+        where ${postNuzzles.postId} = ${posts.id}
+      )`,
     })
     .from(posts)
     .innerJoin(users, eq(users.id, posts.authorId))
@@ -956,6 +962,17 @@ export async function listPostComments(postId: string, viewerId: string | null):
       parentId: postComments.parentId,
       text: postComments.text,
       createdAt: postComments.createdAt,
+      nuzzled: viewerId
+        ? sql<boolean>`exists (
+            select 1 from ${postCommentNuzzles}
+            where ${postCommentNuzzles.commentId} = ${postComments.id}
+              and ${postCommentNuzzles.userId} = ${viewerId}
+          )`
+        : sql<boolean>`false`,
+      nuzzleCount: sql<number>`(
+        select count(*)::int from ${postCommentNuzzles}
+        where ${postCommentNuzzles.commentId} = ${postComments.id}
+      )`,
     })
     .from(postComments)
     .innerJoin(users, eq(users.id, postComments.authorId))
@@ -965,6 +982,40 @@ export async function listPostComments(postId: string, viewerId: string | null):
     .limit(200)
 }
 
+export async function getPostCommentAuthorId(commentId: string, postId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ authorId: postComments.authorId })
+    .from(postComments)
+    .innerJoin(users, eq(users.id, postComments.authorId))
+    .where(and(eq(postComments.id, commentId), eq(postComments.postId, postId), isNull(users.suspendedAt)))
+    .limit(1)
+  return row?.authorId ?? null
+}
+
+export async function togglePostCommentNuzzle(
+  commentId: string,
+  userId: string,
+): Promise<{ nuzzled: boolean }> {
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ commentId: postCommentNuzzles.commentId })
+      .from(postCommentNuzzles)
+      .where(and(eq(postCommentNuzzles.commentId, commentId), eq(postCommentNuzzles.userId, userId)))
+      .limit(1)
+    if (existing) {
+      await tx
+        .delete(postCommentNuzzles)
+        .where(and(eq(postCommentNuzzles.commentId, commentId), eq(postCommentNuzzles.userId, userId)))
+      return { nuzzled: false }
+    }
+    await tx
+      .insert(postCommentNuzzles)
+      .values({ commentId, userId, createdAt: Date.now() })
+      .onConflictDoNothing()
+    return { nuzzled: true }
+  })
+}
+
 export async function createPostComment(
   postId: string,
   authorId: string,
@@ -972,7 +1023,7 @@ export async function createPostComment(
   text: string,
 ): Promise<'created' | 'not_found' | 'invalid_parent'> {
   const [post] = await db
-    .select({ id: posts.id })
+    .select({ id: posts.id, authorId: posts.authorId })
     .from(posts)
     .innerJoin(users, eq(users.id, posts.authorId))
     .where(and(eq(posts.id, postId), isNull(users.suspendedAt)))
@@ -986,13 +1037,30 @@ export async function createPostComment(
       .limit(1)
     if (!parent) return 'invalid_parent'
   }
-  await db.insert(postComments).values({
-    id: newId('pc'),
-    postId,
-    authorId,
-    parentId,
-    text,
-    createdAt: Date.now(),
+  const now = Date.now()
+  await db.transaction(async (tx) => {
+    await tx.insert(postComments).values({
+      id: newId('pc'),
+      postId,
+      authorId,
+      parentId,
+      text,
+      createdAt: now,
+    })
+    if (post.authorId !== authorId) {
+      await tx.insert(notifications).values({
+        id: newId('n'),
+        userId: post.authorId,
+        fromUserId: authorId,
+        type: 'post_comment',
+        threadId: null,
+        badgeTitle: null,
+        siteOwnerId: null,
+        postId,
+        createdAt: now,
+        read: false,
+      })
+    }
   })
   return 'created'
 }
@@ -1343,4 +1411,27 @@ export async function messagesFor(threadId: string): Promise<ChatMessage[]> {
     .orderBy(desc(messages.createdAt))
     .limit(200)
   return rows.reverse()
+}
+
+export async function setChatTyping(threadId: string, userId: string, typing: boolean): Promise<void> {
+  if (!typing) {
+    await db.delete(chatTyping).where(and(eq(chatTyping.threadId, threadId), eq(chatTyping.userId, userId)))
+    return
+  }
+  await db
+    .insert(chatTyping)
+    .values({ threadId, userId, expiresAt: Date.now() + 5_000 })
+    .onConflictDoUpdate({
+      target: [chatTyping.threadId, chatTyping.userId],
+      set: { expiresAt: Date.now() + 5_000 },
+    })
+}
+
+export async function isChatTyping(threadId: string, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ userId: chatTyping.userId })
+    .from(chatTyping)
+    .where(and(eq(chatTyping.threadId, threadId), eq(chatTyping.userId, userId), gt(chatTyping.expiresAt, Date.now())))
+    .limit(1)
+  return row !== undefined
 }

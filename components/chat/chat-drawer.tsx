@@ -48,18 +48,30 @@ export function ChatDrawer({ open, onOpenChange, activeThread, onActiveThreadCha
     const currentIds = new Set(chats.flatMap((chat) => (chat.lastMessageId ? [chat.lastMessageId] : [])))
     const previous = previousMessageIds.current
     if (previous?.userId === me.id) {
-      const newIncoming = chats.find(
+      const newIncoming = chats.filter(
         (chat) =>
-          chat.id !== activeThread &&
+          !(open && chat.id === activeThread) &&
           chat.lastMessageId &&
           chat.lastMessageSenderId &&
           chat.lastMessageSenderId !== me.id &&
           !previous.ids.has(chat.lastMessageId),
       )
-      if (newIncoming?.lastMessageId) playMessageSound(newIncoming.lastMessageId)
+      for (const chat of newIncoming) {
+        if (!chat.lastMessageId) continue
+        playMessageSound(chat.lastMessageId)
+        toast.message(`New message from ${chat.other.displayName}`, {
+          action: {
+            label: 'Open chat',
+            onClick: () => {
+              onActiveThreadChange(chat.id)
+              onOpenChange(true)
+            },
+          },
+        })
+      }
     }
     previousMessageIds.current = { userId: me.id, ids: currentIds }
-  }, [activeThread, chats, chatsLoaded, me, playMessageSound])
+  }, [activeThread, chats, chatsLoaded, me, onActiveThreadChange, onOpenChange, open, playMessageSound])
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -82,6 +94,7 @@ export function ChatDrawer({ open, onOpenChange, activeThread, onActiveThreadCha
           <p className="p-6 text-sm text-muted-foreground">Log in to see your chats.</p>
         ) : active ? (
           <ChatThread
+            key={active.id}
             threadId={active.id}
             meId={me.id}
             otherId={active.other.id}
@@ -140,6 +153,59 @@ function ChatThread({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const messages = data?.messages ?? []
   const previousMessages = useRef<{ threadId: string; ids: Set<string> } | null>(null)
+  const typingActive = useRef(false)
+  const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const typingHeartbeatTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  function publishTyping(typing: boolean) {
+    void sendJSON(`/api/chats/${threadId}/typing`, { typing }).catch((error) => {
+      setNotice(error instanceof Error ? error.message : 'Could not update typing status.')
+    })
+  }
+
+  function updateTypingStatus(value: string) {
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current)
+    typingStopTimer.current = null
+    if (!value.trim()) {
+      if (typingHeartbeatTimer.current) clearTimeout(typingHeartbeatTimer.current)
+      typingHeartbeatTimer.current = null
+      if (typingActive.current) {
+        typingActive.current = false
+        publishTyping(false)
+      }
+      return
+    }
+
+    if (!typingActive.current) {
+      typingActive.current = true
+      publishTyping(true)
+    }
+    if (!typingHeartbeatTimer.current) {
+      const heartbeat = () => {
+        if (!typingActive.current) return
+        publishTyping(true)
+        typingHeartbeatTimer.current = setTimeout(heartbeat, 2000)
+      }
+      typingHeartbeatTimer.current = setTimeout(heartbeat, 2000)
+    }
+    typingStopTimer.current = setTimeout(() => {
+      typingActive.current = false
+      if (typingHeartbeatTimer.current) clearTimeout(typingHeartbeatTimer.current)
+      typingHeartbeatTimer.current = null
+      typingStopTimer.current = null
+      publishTyping(false)
+    }, 2500)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (typingStopTimer.current) clearTimeout(typingStopTimer.current)
+      if (typingHeartbeatTimer.current) clearTimeout(typingHeartbeatTimer.current)
+      typingStopTimer.current = null
+      typingHeartbeatTimer.current = null
+      typingActive.current = false
+    }
+  }, [threadId])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -159,6 +225,7 @@ function ChatThread({
   async function send() {
     const value = text.trim()
     if (!value) return
+    updateTypingStatus('')
     setText('')
     setNotice(null)
     try {
@@ -166,6 +233,7 @@ function ChatThread({
       mutate()
     } catch (err) {
       setText(value)
+      updateTypingStatus(value)
       setNotice(err instanceof Error ? err.message : 'Could not send')
     }
   }
@@ -182,6 +250,7 @@ function ChatThread({
 
     const cursor = start + emoji.length
     setText(nextText)
+    updateTypingStatus(nextText)
     setNotice(null)
     setEmojiOpen(false)
     requestAnimationFrame(() => {
@@ -253,6 +322,11 @@ function ChatThread({
             </li>
           )
         })}
+        {data?.typing && (
+          <li role="status" className="self-start rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+            {otherName} is typing…
+          </li>
+        )}
         <div ref={endRef} />
       </ol>
       <form
@@ -277,7 +351,10 @@ function ChatThread({
             rows={1}
             maxLength={1000}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value)
+              updateTypingStatus(e.target.value)
+            }}
             onPaste={rejectFiles}
             onDrop={rejectFiles}
             onDragOver={(e) => e.preventDefault()}

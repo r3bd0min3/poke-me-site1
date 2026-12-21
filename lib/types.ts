@@ -245,7 +245,7 @@ export interface SiteComment {
 
 export interface AppNotification {
   id: string
-  type: 'poke' | 'mutual' | 'badge_earned' | 'custom_badge_awarded' | 'site_comment' | 'post_nuzzle'
+  type: 'poke' | 'mutual' | 'badge_earned' | 'custom_badge_awarded' | 'site_comment' | 'post_nuzzle' | 'post_comment'
   fromUsername: string
   fromDisplayName: string
   threadId: string | null
@@ -273,6 +273,7 @@ export interface PostEntry {
   mediaType: string | null
   createdAt: number
   nuzzled: boolean
+  nuzzleCount: number
   commentCount: number
 }
 
@@ -286,6 +287,8 @@ export interface PostComment {
   parentId: string | null
   text: string
   createdAt: number
+  nuzzled: boolean
+  nuzzleCount: number
 }
 
 export interface ChatSummary {

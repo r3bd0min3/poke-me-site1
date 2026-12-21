@@ -64,6 +64,10 @@ function timeAgo(timestamp: number) {
   return `${Math.floor(seconds / 86400)}d ago`
 }
 
+function formatPostDateTime(timestamp: number) {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp)
+}
+
 export function PostsPage({ initialScope, initialFocusPostId }: PostsPageProps) {
   const { me } = useMe()
   const { openAuth, guestDemo } = useUI()
@@ -175,7 +179,11 @@ export function PostsPage({ initialScope, initialFocusPostId }: PostsPageProps) 
       const { nuzzled } = await sendJSON<{ nuzzled: boolean }>(`/api/posts/${encodeURIComponent(post.id)}/nuzzle`)
       await mutate((current: { posts: PostEntry[] } | undefined) => current && ({
         posts: current.posts.map((entry) => entry.id === post.id
-          ? { ...entry, nuzzled }
+          ? {
+              ...entry,
+              nuzzled,
+              nuzzleCount: Math.max(0, entry.nuzzleCount + (entry.nuzzled === nuzzled ? 0 : nuzzled ? 1 : -1)),
+            }
           : entry),
       }), { revalidate: false })
     } catch (error) {
@@ -482,6 +490,29 @@ function PostCard({
     }
   }
 
+  async function nuzzleComment(comment: PostComment) {
+    if (!viewerId) {
+      onLogin()
+      return
+    }
+    try {
+      const { nuzzled } = await sendJSON<{ nuzzled: boolean }>(
+        `/api/posts/${encodeURIComponent(post.id)}/comments/${encodeURIComponent(comment.id)}/nuzzle`,
+      )
+      await mutate((current: { comments: PostComment[] } | undefined) => current && ({
+        comments: current.comments.map((entry) => entry.id === comment.id
+          ? {
+              ...entry,
+              nuzzled,
+              nuzzleCount: Math.max(0, entry.nuzzleCount + (entry.nuzzled === nuzzled ? 0 : nuzzled ? 1 : -1)),
+            }
+          : entry),
+      }), { revalidate: false })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not Nuzzle this comment.')
+    }
+  }
+
   async function confirmDelete() {
     setDeleting(true)
     try {
@@ -513,9 +544,28 @@ function PostCard({
               <span className="ml-1 text-muted-foreground">· {timeAgo(comment.createdAt)}</span>
             </p>
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">{comment.text}</p>
-            <button type="button" className="mt-1 text-xs font-semibold text-primary hover:underline" onClick={() => setReplyTo(comment)}>
-              Reply
-            </button>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Button
+                type="button"
+                variant={comment.nuzzled ? 'default' : 'ghost'}
+                size="xs"
+                className="h-6 px-1.5"
+                aria-label={comment.nuzzled ? 'Remove Nuzzle from comment' : 'Nuzzle comment'}
+                aria-pressed={comment.nuzzled}
+                disabled={comment.authorId === viewerId}
+                title={comment.authorId === viewerId ? "You can't Nuzzle your own comment." : undefined}
+                onClick={() => void nuzzleComment(comment)}
+              >
+                <Heart className="size-3" fill={comment.nuzzled ? 'currentColor' : 'none'} />
+                {comment.nuzzled ? 'Nuzzled' : 'Nuzzle'}
+              </Button>
+              <span className="text-[11px] text-muted-foreground">
+                This comment has been nuzzled {comment.nuzzleCount} {comment.nuzzleCount === 1 ? 'time' : 'times'}
+              </span>
+              <button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={() => setReplyTo(comment)}>
+                Reply
+              </button>
+            </div>
           </div>
         </div>
         {replies.length > 0 && <ul className="mt-3 flex flex-col gap-3">{replies.map((reply) => renderComment(reply, depth + 1))}</ul>}
@@ -541,7 +591,7 @@ function PostCard({
             </Link>
           </p>
           <time className="text-xs text-muted-foreground" dateTime={new Date(post.createdAt).toISOString()}>
-            {timeAgo(post.createdAt)}
+            {formatPostDateTime(post.createdAt)} · {timeAgo(post.createdAt)}
           </time>
         </div>
         {post.authorId === viewerId && (
@@ -587,6 +637,9 @@ function PostCard({
           <span className="text-xs text-muted-foreground">{post.commentCount}</span>
         </Button>
       </div>
+      <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
+        This post has been nuzzled {post.nuzzleCount} {post.nuzzleCount === 1 ? 'time' : 'times'}
+      </p>
       {commentsOpen && (
         <section className="mt-3 border-t border-border/20 pt-3" aria-label="Post comments">
           {error ? (

@@ -166,6 +166,23 @@ export const postComments = pgTable(
   (t) => [index('post_comments_post_created_idx').on(t.postId, t.createdAt), index('post_comments_parent_idx').on(t.parentId)],
 )
 
+export const postCommentNuzzles = pgTable(
+  'post_comment_nuzzles',
+  {
+    commentId: text('comment_id')
+      .notNull()
+      .references(() => postComments.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.commentId, t.userId] }),
+    index('post_comment_nuzzles_user_idx').on(t.userId, t.createdAt),
+  ],
+)
+
 export const userBlocks = pgTable(
   'user_blocks',
   {
@@ -212,6 +229,23 @@ export const messages = pgTable(
   (t) => [index('messages_thread_idx').on(t.threadId, t.createdAt)],
 )
 
+export const chatTyping = pgTable(
+  'chat_typing',
+  {
+    threadId: text('thread_id')
+      .notNull()
+      .references(() => threads.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: ms('expires_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.threadId, t.userId] }),
+    index('chat_typing_expires_idx').on(t.expiresAt),
+  ],
+)
+
 export const notifications = pgTable(
   'notifications',
   {
@@ -222,7 +256,7 @@ export const notifications = pgTable(
     fromUserId: text('from_user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    type: text('type').$type<'poke' | 'mutual' | 'badge_earned' | 'custom_badge_awarded' | 'site_comment' | 'post_nuzzle'>().notNull(),
+    type: text('type').$type<'poke' | 'mutual' | 'badge_earned' | 'custom_badge_awarded' | 'site_comment' | 'post_nuzzle' | 'post_comment'>().notNull(),
     threadId: text('thread_id').references(() => threads.id, { onDelete: 'set null' }),
     badgeTitle: text('badge_title'),
     siteOwnerId: text('site_owner_id').references(() => users.id, { onDelete: 'cascade' }),
