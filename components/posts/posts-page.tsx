@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
-import { Heart, ImagePlus, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Video, X } from 'lucide-react'
+import { Heart, ImagePlus, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Video, X } from 'lucide-react'
 import { useUI } from '@/components/app-providers'
 import { TopBar } from '@/components/top-bar'
 import { Button } from '@/components/ui/button'
@@ -347,6 +347,9 @@ export function PostsPage() {
                     ? { ...entry, commentCount: entry.commentCount + 1 }
                     : entry),
                 }), { revalidate: false })}
+                onDeleted={() => mutate((current: { posts: PostEntry[] } | undefined) => current && ({
+                  posts: current.posts.filter((entry) => entry.id !== post.id),
+                }), { revalidate: false })}
               />
             ))}
           </section>
@@ -427,17 +430,21 @@ function PostCard({
   onNuzzle,
   onLogin,
   onCommented,
+  onDeleted,
 }: {
   post: PostEntry
   viewerId: string | null
   onNuzzle: () => void
   onLogin: () => void
   onCommented: () => void
+  onDeleted: () => Promise<unknown>
 }) {
   const [commentsOpen, setCommentsOpen] = useState(false)
   const [commentText, setCommentText] = useState('')
   const [replyTo, setReplyTo] = useState<PostComment | null>(null)
   const [sending, setSending] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const commentKey = commentsOpen ? `/api/posts/${encodeURIComponent(post.id)}/comments` : null
   const { data, error, isLoading: commentsLoading, mutate } = useSWR<{ comments: PostComment[] }>(commentKey)
   const comments = data?.comments ?? []
@@ -467,6 +474,20 @@ function PostCard({
       toast.error(error instanceof Error ? error.message : 'Could not add your comment.')
     } finally {
       setSending(false)
+    }
+  }
+
+  async function confirmDelete() {
+    setDeleting(true)
+    try {
+      await sendJSON(`/api/posts/${encodeURIComponent(post.id)}`, undefined, 'DELETE')
+      await onDeleted()
+      setDeleteOpen(false)
+      toast.success('Post deleted.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not delete this post.')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -518,6 +539,18 @@ function PostCard({
             {timeAgo(post.createdAt)}
           </time>
         </div>
+        {post.authorId === viewerId && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="shrink-0 text-destructive"
+            aria-label="Delete post"
+            title="Delete post"
+            onClick={() => setDeleteOpen(true)}
+          >
+            <Trash2 />
+          </Button>
+        )}
       </header>
       {post.text && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed">{post.text}</p>}
       {post.mediaUrl && post.mediaType?.startsWith('video/') ? (
@@ -588,6 +621,24 @@ function PostCard({
           )}
         </section>
       )}
+      <Dialog open={deleteOpen} onOpenChange={(open) => !deleting && setDeleteOpen(open)}>
+        <DialogContent className="border-2 border-border ink-shadow sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl font-normal">Delete this post?</DialogTitle>
+            <DialogDescription>
+              This permanently deletes the post, its comments, and its Nuzzles. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={deleting} onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" disabled={deleting} onClick={() => void confirmDelete()}>
+              {deleting ? 'Deleting…' : 'Delete post'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </article>
   )
 }

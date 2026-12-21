@@ -861,6 +861,14 @@ export async function createPost(
   return id
 }
 
+export async function deletePost(postId: string, authorId: string): Promise<boolean> {
+  const [deleted] = await db
+    .delete(posts)
+    .where(and(eq(posts.id, postId), eq(posts.authorId, authorId)))
+    .returning({ id: posts.id })
+  return !!deleted
+}
+
 export async function togglePostNuzzle(
   postId: string,
   userId: string,
