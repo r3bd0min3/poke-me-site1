@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
@@ -50,6 +51,11 @@ const POST_LIMIT = 1000
 const VIDEO_LIMIT = 4 * 1024 * 1024
 const IMAGE_LIMIT = 4 * 1024 * 1024
 
+type PostsPageProps = {
+  initialScope: Scope
+  initialFocusPostId: string | null
+}
+
 function timeAgo(timestamp: number) {
   const seconds = Math.max(1, Math.floor((Date.now() - timestamp) / 1000))
   if (seconds < 60) return `${seconds}s ago`
@@ -58,14 +64,15 @@ function timeAgo(timestamp: number) {
   return `${Math.floor(seconds / 86400)}d ago`
 }
 
-export function PostsPage() {
+export function PostsPage({ initialScope, initialFocusPostId }: PostsPageProps) {
   const { me } = useMe()
   const { openAuth, guestDemo } = useUI()
+  const router = useRouter()
   const viewer = guestDemo ? null : me
   const { data: directoryData } = useSWR<{ sites: SitePreview[] }>('/api/sites')
   const directorySites = directoryData?.sites ?? []
-  const [scope, setScope] = useState<Scope>('feed')
-  const [focusPostId, setFocusPostId] = useState<string | null>(null)
+  const [scope, setScope] = useState<Scope>(initialScope)
+  const [focusPostId, setFocusPostId] = useState<string | null>(initialFocusPostId)
   const [filters, setFilters] = useState<FeedFilters>(EMPTY_FILTERS)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [shuffle, setShuffle] = useState(0)
@@ -75,12 +82,9 @@ export function PostsPage() {
   const [sending, setSending] = useState(false)
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    if (params.get('scope') === 'mine') {
-      setScope('mine')
-      setFocusPostId(params.get('focus'))
-    }
-  }, [])
+    setScope(initialScope)
+    setFocusPostId(initialScope === 'mine' ? initialFocusPostId : null)
+  }, [initialScope, initialFocusPostId])
 
   const query = useMemo(() => {
     const params = new URLSearchParams({ scope, shuffle: String(shuffle) })
@@ -213,6 +217,7 @@ export function PostsPage() {
                   }
                   setScope(value)
                   setFocusPostId(null)
+                  router.replace(value === 'feed' ? '/posts' : `/posts?scope=${value}`)
                 }}
               >
                 {label}
